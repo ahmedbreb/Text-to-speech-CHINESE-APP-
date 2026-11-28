@@ -17,6 +17,7 @@
             --highlight-color: #ffb74d;
             --active-play: #03dac6;
             --lock-active: #e65100;
+            --normal-mode: #2e7d32;
         }
 
         * {
@@ -348,6 +349,18 @@
             box-shadow: 0 0 10px rgba(230, 81, 0, 0.6);
         }
 
+        .btn-normal-mode {
+            background-color: #263238;
+            color: #cfd8dc;
+            border: 1px solid #455a64;
+        }
+
+        .btn-normal-mode.active {
+            background-color: var(--normal-mode);
+            color: #ffffff;
+            border-color: #4caf50;
+        }
+
         .btn-reset {
             background-color: #cf6679;
             color: #121212;
@@ -415,7 +428,8 @@
         </div>
 
         <div class="player-controls">
-            <button class="btn btn-player btn-lock" id="lockBtn">🔓 Lock Current Chunk</button>
+            <button class="btn btn-player btn-lock locked" id="lockBtn">🔒 Chunk Locked (Repeating)</button>
+            <button class="btn btn-player btn-normal-mode" id="normalModeBtn">⏩ Normal Mode (Tap to Advance)</button>
             <button class="btn btn-player btn-reset" id="resetBtn">🔄 Reset to Beginning</button>
             <button class="btn btn-player btn-back" id="backBtn">⬅ Edit / New Sentence</button>
         </div>
@@ -460,7 +474,6 @@
             synth.speak(utterance);
         }
 
-        // Known multi-syllable words so their syllables stay together as one word
         const multiSyllableWords = new Map([
             ["我们", "wǒmen"],
             ["不能", "bùnéng"],
@@ -585,7 +598,6 @@
         }
 
         function getChunkPinyin(text) {
-            // Strip directional marks and quotation marks so word matching and syllable alignment stay clean
             const cleanText = text
                 .replace(/[\u200e\u200f"“”‘’]/g, '')
                 .trim();
@@ -604,7 +616,6 @@
                     continue;
                 }
 
-                // Punctuation stays attached to the previous word
                 if (/[\p{P}\p{S}]/u.test(ch) && !/[\u4e00-\u9fa5]/.test(ch)) {
                     if (units.length > 0) {
                         units[units.length - 1] += ch;
@@ -615,7 +626,6 @@
                     continue;
                 }
 
-                // Match longest known multi-syllable word so its syllables stay joined together
                 let matched = null;
                 for (const [word, mappedPy] of sortedMultiEntries) {
                     const wChars = Array.from(word);
@@ -658,7 +668,8 @@
         let selectedIndices = [];
         let chunks = [];
         let currentPlaybackIndex = 0;
-        let isLocked = false;
+        let isLocked = true;
+        let isNormalMode = false;
         let hasStartedPlayback = false;
 
         const setupPage = document.getElementById('setupPage');
@@ -682,8 +693,28 @@
         const smallPinyinDisplay = document.getElementById('smallPinyinDisplay');
         const chunkCounter = document.getElementById('chunkCounter');
         const lockBtn = document.getElementById('lockBtn');
+        const normalModeBtn = document.getElementById('normalModeBtn');
         const resetBtn = document.getElementById('resetBtn');
         const backBtn = document.getElementById('backBtn');
+
+        function syncLockUI() {
+            if (isNormalMode) {
+                lockBtn.textContent = '🔓 Unlocked (Normal Mode)';
+                lockBtn.classList.remove('locked');
+                normalModeBtn.textContent = '✅ Normal Mode Active (Tap to Advance)';
+                normalModeBtn.classList.add('active');
+            } else {
+                normalModeBtn.textContent = '⏩ Normal Mode (Tap to Advance)';
+                normalModeBtn.classList.remove('active');
+                if (isLocked) {
+                    lockBtn.textContent = '🔒 Chunk Locked (Repeating)';
+                    lockBtn.classList.add('locked');
+                } else {
+                    lockBtn.textContent = '🔓 Unlocked (Tap Will Advance)';
+                    lockBtn.classList.remove('locked');
+                }
+            }
+        }
 
         modeLineBtn.addEventListener('click', () => {
             divideMode = 'line';
@@ -857,9 +888,9 @@
             playerPage.style.display = 'flex';
             currentPlaybackIndex = 0;
             hasStartedPlayback = false;
-            isLocked = false;
-            lockBtn.textContent = '🔓 Lock Current Chunk';
-            lockBtn.classList.remove('locked');
+            isNormalMode = false;
+            isLocked = true;
+            syncLockUI();
             updatePlayerUI();
         }
 
@@ -881,8 +912,13 @@
 
             if (!hasStartedPlayback) {
                 hasStartedPlayback = true;
-            } else if (!isLocked) {
+            } else if (isNormalMode) {
                 currentPlaybackIndex = (currentPlaybackIndex + 1) % chunks.length;
+            } else if (!isLocked) {
+                // Advance to next chunk and lock on it by default
+                currentPlaybackIndex = (currentPlaybackIndex + 1) % chunks.length;
+                isLocked = true;
+                syncLockUI();
             }
 
             updatePlayerUI();
@@ -891,21 +927,35 @@
 
         lockBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            isLocked = !isLocked;
-            if (isLocked) {
-                lockBtn.textContent = '🔒 Chunk Locked (Repeating)';
-                lockBtn.classList.add('locked');
+            if (isNormalMode) {
+                // Tapping lock while in normal mode switches back to chunk-lock mode
+                isNormalMode = false;
+                isLocked = true;
             } else {
-                lockBtn.textContent = '🔓 Lock Current Chunk';
-                lockBtn.classList.remove('locked');
+                isLocked = !isLocked;
             }
+            syncLockUI();
+        });
+
+        normalModeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            isNormalMode = !isNormalMode;
+            if (isNormalMode) {
+                isLocked = false;
+            } else {
+                isLocked = true;
+            }
+            syncLockUI();
         });
 
         resetBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             currentPlaybackIndex = 0;
             hasStartedPlayback = false;
+            isNormalMode = false;
+            isLocked = true;
             synth.cancel();
+            syncLockUI();
             updatePlayerUI();
         });
 
