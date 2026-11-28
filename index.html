@@ -368,7 +368,8 @@
 
         <div class="section">
             <label for="sentenceInput">Enter Chinese Text:</label>
-            <textarea id="sentenceInput" placeholder="输入中文句子...">把有限的精力集中在最重要的任务上。
+            <textarea id="sentenceInput" placeholder="输入中文句子...">我们不能"守株待兔"，
+把有限的精力集中在最重要的任务上。
 不如合理安排时间，
 与其同时处理很多事情，
 如果长期缺乏充足的睡眠，
@@ -461,6 +462,9 @@
 
         // Known multi-syllable words so their syllables stay together as one word
         const multiSyllableWords = new Map([
+            ["我们", "wǒmen"],
+            ["不能", "bùnéng"],
+            ["守株待兔", "shǒuzhūdàitù"],
             ["有限", "yǒuxiàn"],
             ["精力", "jīnglì"],
             ["集中", "jízhōng"],
@@ -532,10 +536,12 @@
         ]);
 
         const charFallbackMap = {
+            "我": "wǒ", "们": "men", "不": "bù", "能": "néng",
+            "守": "shǒu", "株": "zhū", "待": "dài", "兔": "tù",
             "把": "bǎ", "有": "yǒu", "限": "xiàn", "的": "de", "精": "jīng", "力": "lì",
             "集": "jí", "中": "zhōng", "在": "zài", "最": "zuì", "重": "zhòng", "要": "yào",
             "任": "rèn", "务": "wù", "上": "shàng",
-            "不": "bù", "如": "rú", "合": "hé", "理": "lǐ", "安": "ān", "排": "pái",
+            "如": "rú", "合": "hé", "理": "lǐ", "安": "ān", "排": "pái",
             "时": "shí", "间": "jiān",
             "与": "yǔ", "其": "qí", "同": "tóng", "处": "chǔ",
             "很": "hěn", "多": "duō", "事": "shì", "情": "qing",
@@ -579,7 +585,10 @@
         }
 
         function getChunkPinyin(text) {
-            const cleanText = text.replace(/[\u200e\u200f]/g, '').trim();
+            // Strip directional marks and quotation marks so word matching and syllable alignment stay clean
+            const cleanText = text
+                .replace(/[\u200e\u200f"“”‘’]/g, '')
+                .trim();
             if (!cleanText) return '';
 
             const charsArr = Array.from(cleanText);
