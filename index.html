@@ -372,7 +372,8 @@
 
         <div class="section">
             <label for="sentenceInput">Enter Chinese Text:</label>
-            <textarea id="sentenceInput" placeholder="输入中文句子...">与其同时处理很多事情，
+            <textarea id="sentenceInput" placeholder="输入中文句子...">不如合理安排时间,
+与其同时处理很多事情，
 如果长期缺乏充足的睡眠，
 不仅会影响身体健康，
 还会导致精力下降，
@@ -461,14 +462,18 @@
             synth.speak(utterance);
         }
 
-        // Word-level overrides for common multi-syllable words
+        // Word-level pinyin overrides for common multi-syllable words
         const wordPinyinMap = {
-            "与其": "Yǔqí",
+            "不如": "bùrú",
+            "合理": "hélǐ",
+            "安排": "ānpái",
+            "时间": "shíjiān",
+            "与其": "yǔqí",
             "同时": "tóngshí",
             "处理": "chǔlǐ",
             "很多": "hěnduō",
             "事情": "shìqing",
-            "如果": "Rúguǒ",
+            "如果": "rúguǒ",
             "长期": "chángqī",
             "缺乏": "quēfá",
             "充足": "chōngzú",
@@ -489,11 +494,13 @@
         };
 
         const charPinyinMap = {
-            "与": "yǔ", "其": "qí", "同": "tóng", "时": "shí", "处": "chǔ", "理": "lǐ",
+            "不": "bù", "如": "rú", "合": "hé", "理": "lǐ", "安": "ān", "排": "pái",
+            "时": "shí", "间": "jiān",
+            "与": "yǔ", "其": "qí", "同": "tóng", "处": "chǔ",
             "很": "hěn", "多": "duō", "事": "shì", "情": "qing",
-            "如": "rú", "果": "guǒ", "长": "cháng", "期": "qī", "缺": "quē", "乏": "fá",
+            "果": "guǒ", "长": "cháng", "期": "qī", "缺": "quē", "乏": "fá",
             "充": "chōng", "足": "zú", "的": "de", "睡": "shuì", "眠": "mián",
-            "不": "bù", "仅": "jǐn", "会": "huì", "影": "yǐng", "响": "xiǎng",
+            "仅": "jǐn", "会": "huì", "影": "yǐng", "响": "xiǎng",
             "身": "shēn", "体": "tǐ", "健": "jiàn", "康": "kāng",
             "还": "hái", "导": "dǎo", "致": "zhì", "精": "jīng", "力": "lì",
             "下": "xià", "降": "jiàng", "难": "nán", "以": "yǐ", "集": "jí",
@@ -501,6 +508,19 @@
         };
 
         const sortedWords = Object.keys(wordPinyinMap).sort((a, b) => b.length - a.length);
+
+        function getSingleCharPinyin(ch) {
+            if (charPinyinMap[ch]) return charPinyinMap[ch];
+            if (window.pinyinPro && typeof window.pinyinPro.pinyin === 'function') {
+                try {
+                    const py = window.pinyinPro.pinyin(ch, { toneType: 'symbol', v: true });
+                    if (py && typeof py === 'string') return py.trim();
+                } catch (e) {
+                    // ignore
+                }
+            }
+            return ch;
+        }
 
         function toWordPinyin(wordText, isFirstWord) {
             let py = '';
@@ -514,14 +534,16 @@
                         type: 'array',
                         nonZh: 'consecutive'
                     });
-                    py = Array.isArray(arr) ? arr.join('') : String(arr || '');
+                    if (Array.isArray(arr) && arr.length > 0) {
+                        py = arr.join('');
+                    }
                 } catch (e) {
                     py = '';
                 }
             }
 
             if (!py) {
-                py = Array.from(wordText).map(ch => charPinyinMap[ch] || ch).join('');
+                py = Array.from(wordText).map(getSingleCharPinyin).join('');
             }
 
             if (isFirstWord && py.length > 0 && /^[a-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/i.test(py)) {
@@ -541,13 +563,11 @@
             while (i < cleanText.length) {
                 const ch = cleanText[i];
 
-                // Skip spaces
                 if (/\s/.test(ch)) {
                     i++;
                     continue;
                 }
 
-                // Punctuation attaches to the previous pinyin word line if possible
                 if (/[\p{P}\p{S}]/u.test(ch) && !/[\u4e00-\u9fa5]/.test(ch)) {
                     if (lines.length > 0) {
                         lines[lines.length - 1] += ch;
@@ -558,7 +578,6 @@
                     continue;
                 }
 
-                // Match known multi-character word first
                 let matchedWord = null;
                 for (const w of sortedWords) {
                     if (cleanText.startsWith(w, i)) {
@@ -572,24 +591,10 @@
                     isFirstWord = false;
                     i += matchedWord.length;
                 } else if (/[\u4e00-\u9fa5]/.test(ch)) {
-                    // Group consecutive unmapped Chinese characters into a word
-                    let start = i;
-                    while (i < cleanText.length && /[\u4e00-\u9fa5]/.test(cleanText[i])) {
-                        let stopForKnown = false;
-                        if (i > start) {
-                            for (const w of sortedWords) {
-                                if (cleanText.startsWith(w, i)) {
-                                    stopForKnown = true;
-                                    break;
-                                }
-                            }
-                        }
-                        if (stopForKnown) break;
-                        i++;
-                    }
-                    const wordSlice = cleanText.slice(start, i);
-                    lines.push(toWordPinyin(wordSlice, isFirstWord));
+                    // Emit individual character/syllable on its own line when not part of a known multi-char word
+                    lines.push(toWordPinyin(ch, isFirstWord));
                     isFirstWord = false;
+                    i++;
                 } else {
                     lines.push(ch);
                     isFirstWord = false;
