@@ -233,7 +233,7 @@
             border-radius: 6px;
             display: flex;
             flex-direction: column;
-            gap: 3px;
+            gap: 4px;
         }
 
         .chunk-badge-hanzi {
@@ -243,9 +243,11 @@
         }
 
         .chunk-badge-pinyin {
-            font-size: 0.78rem;
+            font-size: 0.76rem;
             color: #90a4ae;
             letter-spacing: 0.02em;
+            white-space: pre-line;
+            line-height: 1.35;
         }
 
         /* Fullscreen Player Page */
@@ -285,7 +287,7 @@
             color: var(--silver-text);
             text-align: center;
             word-break: break-word;
-            margin-bottom: 6px;
+            margin-bottom: 8px;
             user-select: text !important;
             -webkit-user-select: text !important;
             cursor: text;
@@ -294,7 +296,7 @@
         }
 
         .small-pinyin-display {
-            font-size: clamp(0.72rem, 2.2vw, 1.05rem);
+            font-size: clamp(0.74rem, 2.2vw, 1.05rem);
             color: #8fa1ab;
             text-align: center;
             word-break: break-word;
@@ -303,8 +305,11 @@
             -webkit-user-select: text !important;
             cursor: text;
             letter-spacing: 0.03em;
-            line-height: 1.4;
+            line-height: 1.35;
+            white-space: pre-line;
             max-width: 92%;
+            max-height: 45vh;
+            overflow-y: auto;
         }
 
         .chunk-counter {
@@ -367,7 +372,8 @@
 
         <div class="section">
             <label for="sentenceInput">Enter Chinese Text:</label>
-            <textarea id="sentenceInput" placeholder="输入中文句子...">如果长期缺乏充足的睡眠，
+            <textarea id="sentenceInput" placeholder="输入中文句子...">与其同时处理很多事情，
+如果长期缺乏充足的睡眠，
 不仅会影响身体健康，
 还会导致精力下降，
 难以集中注意力。</textarea>
@@ -455,15 +461,36 @@
             synth.speak(utterance);
         }
 
-        // Exact phrase overrides & offline fallback map
-        const phrasePinyinMap = {
-            "如果长期缺乏充足的睡眠，": "Rúguǒ chángqī quēfá chōngzú de shuìmián,",
-            "不仅会影响身体健康，": "bùjǐn huì yǐngxiǎng shēntǐ jiànkāng,",
-            "还会导致精力下降，": "hái huì dǎozhì jīnglì xiàjiàng,",
-            "难以集中注意力。": "nányǐ jízhōng zhùyìlì."
+        // Word-level overrides for common multi-syllable words
+        const wordPinyinMap = {
+            "与其": "Yǔqí",
+            "同时": "tóngshí",
+            "处理": "chǔlǐ",
+            "很多": "hěnduō",
+            "事情": "shìqing",
+            "如果": "Rúguǒ",
+            "长期": "chángqī",
+            "缺乏": "quēfá",
+            "充足": "chōngzú",
+            "的": "de",
+            "睡眠": "shuìmián",
+            "不仅": "bùjǐn",
+            "会": "huì",
+            "影响": "yǐngxiǎng",
+            "身体": "shēntǐ",
+            "健康": "jiànkāng",
+            "还": "hái",
+            "导致": "dǎozhì",
+            "精力": "jīnglì",
+            "下降": "xiàjiàng",
+            "难以": "nányǐ",
+            "集中": "jízhōng",
+            "注意力": "zhùyìlì"
         };
 
         const charPinyinMap = {
+            "与": "yǔ", "其": "qí", "同": "tóng", "时": "shí", "处": "chǔ", "理": "lǐ",
+            "很": "hěn", "多": "duō", "事": "shì", "情": "qing",
             "如": "rú", "果": "guǒ", "长": "cháng", "期": "qī", "缺": "quē", "乏": "fá",
             "充": "chōng", "足": "zú", "的": "de", "睡": "shuì", "眠": "mián",
             "不": "bù", "仅": "jǐn", "会": "huì", "影": "yǐng", "响": "xiǎng",
@@ -473,46 +500,104 @@
             "中": "zhōng", "注": "zhù", "意": "yì"
         };
 
-        function formatPinyinSpacing(rawPinyin) {
-            return rawPinyin
-                .replace(/\s+([，。！？；：、,.!?;:])/g, '$1')
-                .replace(/\s+/g, ' ')
-                .trim();
+        const sortedWords = Object.keys(wordPinyinMap).sort((a, b) => b.length - a.length);
+
+        function toWordPinyin(wordText, isFirstWord) {
+            let py = '';
+            if (wordPinyinMap[wordText]) {
+                py = wordPinyinMap[wordText];
+            } else if (window.pinyinPro && typeof window.pinyinPro.pinyin === 'function') {
+                try {
+                    const arr = window.pinyinPro.pinyin(wordText, {
+                        toneType: 'symbol',
+                        v: true,
+                        type: 'array',
+                        nonZh: 'consecutive'
+                    });
+                    py = Array.isArray(arr) ? arr.join('') : String(arr || '');
+                } catch (e) {
+                    py = '';
+                }
+            }
+
+            if (!py) {
+                py = Array.from(wordText).map(ch => charPinyinMap[ch] || ch).join('');
+            }
+
+            if (isFirstWord && py.length > 0 && /^[a-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/i.test(py)) {
+                py = py.charAt(0).toUpperCase() + py.slice(1);
+            }
+            return py;
         }
 
-        function getChunkPinyin(text) {
+        function getChunkPinyinLines(text) {
             const cleanText = text.replace(/[\u200e\u200f]/g, '').trim();
             if (!cleanText) return '';
 
-            if (phrasePinyinMap[cleanText]) {
-                return phrasePinyinMap[cleanText];
-            }
+            const lines = [];
+            let i = 0;
+            let isFirstWord = true;
 
-            if (window.pinyinPro && typeof window.pinyinPro.pinyin === 'function') {
-                try {
-                    const result = window.pinyinPro.pinyin(cleanText, {
-                        toneType: 'symbol',
-                        v: true,
-                        nonZh: 'consecutive'
-                    });
-                    if (result && typeof result === 'string') {
-                        return formatPinyinSpacing(result);
+            while (i < cleanText.length) {
+                const ch = cleanText[i];
+
+                // Skip spaces
+                if (/\s/.test(ch)) {
+                    i++;
+                    continue;
+                }
+
+                // Punctuation attaches to the previous pinyin word line if possible
+                if (/[\p{P}\p{S}]/u.test(ch) && !/[\u4e00-\u9fa5]/.test(ch)) {
+                    if (lines.length > 0) {
+                        lines[lines.length - 1] += ch;
+                    } else {
+                        lines.push(ch);
                     }
-                } catch (err) {
-                    console.warn('pinyin-pro fallback:', err);
+                    i++;
+                    continue;
+                }
+
+                // Match known multi-character word first
+                let matchedWord = null;
+                for (const w of sortedWords) {
+                    if (cleanText.startsWith(w, i)) {
+                        matchedWord = w;
+                        break;
+                    }
+                }
+
+                if (matchedWord) {
+                    lines.push(toWordPinyin(matchedWord, isFirstWord));
+                    isFirstWord = false;
+                    i += matchedWord.length;
+                } else if (/[\u4e00-\u9fa5]/.test(ch)) {
+                    // Group consecutive unmapped Chinese characters into a word
+                    let start = i;
+                    while (i < cleanText.length && /[\u4e00-\u9fa5]/.test(cleanText[i])) {
+                        let stopForKnown = false;
+                        if (i > start) {
+                            for (const w of sortedWords) {
+                                if (cleanText.startsWith(w, i)) {
+                                    stopForKnown = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (stopForKnown) break;
+                        i++;
+                    }
+                    const wordSlice = cleanText.slice(start, i);
+                    lines.push(toWordPinyin(wordSlice, isFirstWord));
+                    isFirstWord = false;
+                } else {
+                    lines.push(ch);
+                    isFirstWord = false;
+                    i++;
                 }
             }
 
-            // Offline character fallback
-            let fallbackParts = [];
-            for (const ch of Array.from(cleanText)) {
-                if (charPinyinMap[ch]) {
-                    fallbackParts.push(charPinyinMap[ch]);
-                } else {
-                    fallbackParts.push(ch);
-                }
-            }
-            return formatPinyinSpacing(fallbackParts.join(' '));
+            return lines.join('\n');
         }
 
         let divideMode = 'line';
@@ -572,7 +657,7 @@
             const cleanText = text.replace(/[\u200e\u200f]/g, '').trim();
             return {
                 text: cleanText,
-                pinyin: getChunkPinyin(cleanText),
+                pinyin: getChunkPinyinLines(cleanText),
                 start,
                 end
             };
