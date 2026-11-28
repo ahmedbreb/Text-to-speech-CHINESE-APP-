@@ -457,45 +457,27 @@
             synth.speak(utterance);
         }
 
-        // Optional word-level pinyin overrides/refinements
-        const wordPinyinMap = {
-            "把": "bǎ",
-            "有限": "yǒuxiàn",
-            "的": "de",
-            "精力": "jīnglì",
-            "集中": "jízhōng",
-            "在": "zài",
-            "最": "zuì",
-            "重要": "zhòngyào",
-            "任务": "rènwu",
-            "上": "shàng",
-            "不如": "bùrú",
-            "合理": "hélǐ",
-            "安排": "ānpái",
-            "时间": "shíjiān",
-            "与其": "yǔqí",
-            "同时": "tóngshí",
-            "处理": "chǔlǐ",
-            "很多": "hěnduō",
-            "事情": "shìqing",
-            "如果": "rúguǒ",
-            "长期": "chángqī",
-            "缺乏": "quēfá",
-            "充足": "chōngzú",
-            "睡眠": "shuìmián",
-            "不仅": "bùjǐn",
-            "会": "huì",
-            "影响": "yǐngxiǎng",
-            "身体": "shēntǐ",
-            "健康": "jiànkāng",
-            "还": "hái",
-            "导致": "dǎozhì",
-            "下降": "xiàjiàng",
-            "难以": "nányǐ",
-            "注意力": "zhùyìlì"
+        // Multi-character words to keep together on a single line in Pinyin
+        const multiCharWords = new Set([
+            "有限", "精力", "集中", "重要", "任务",
+            "不如", "合理", "安排", "时间",
+            "与其", "同时", "处理", "很多", "事情",
+            "如果", "长期", "缺乏", "充足", "睡眠",
+            "不仅", "影响", "身体", "健康",
+            "导致", "下降", "难以", "注意力", "注意",
+            "公共", "场所", "讲究", "卫生", "不然", "容易", "接触", "病菌",
+            "学习", "汉语", "中国", "学校", "学生", "老师", "朋友", "喜欢",
+            "希望", "觉得", "认为", "发现", "决定", "继续", "完成", "提高",
+            "保持", "养成", "习惯", "方法", "问题", "情况", "关系", "作用",
+            "生活", "工作", "社会", "发展", "变化", "机会", "能力", "水平"
+        ]);
+
+        // Exact phrase/word overrides when needed
+        const wordOverrideMap = {
+            "任务": "rènwu"
         };
 
-        const charPinyinMap = {
+        const charFallbackMap = {
             "把": "bǎ", "有": "yǒu", "限": "xiàn", "的": "de", "精": "jīng", "力": "lì",
             "集": "jí", "中": "zhōng", "在": "zài", "最": "zuì", "重": "zhòng", "要": "yào",
             "任": "rèn", "务": "wù", "上": "shàng",
@@ -511,99 +493,94 @@
             "下": "xià", "降": "jiàng", "难": "nán", "以": "yǐ", "注": "zhù", "意": "yì"
         };
 
+        const sortedMultiWords = Array.from(multiCharWords).sort((a, b) => b.length - a.length);
+
         function capitalizeFirst(str) {
             if (!str) return '';
             return str.charAt(0).toUpperCase() + str.slice(1);
         }
 
-        function getWordPinyin(word) {
-            if (wordPinyinMap[word]) {
-                return wordPinyinMap[word];
-            }
+        function getFullSentenceSyllables(text) {
+            const charsArr = Array.from(text);
             if (window.pinyinPro && typeof window.pinyinPro.pinyin === 'function') {
                 try {
-                    const arr = window.pinyinPro.pinyin(word, {
+                    const arr = window.pinyinPro.pinyin(text, {
                         toneType: 'symbol',
                         v: true,
                         type: 'array',
                         nonZh: 'consecutive'
                     });
-                    if (Array.isArray(arr) && arr.length > 0) {
-                        return arr.join('');
+                    if (Array.isArray(arr) && arr.length === charsArr.length) {
+                        return arr.map((py, idx) => py || charFallbackMap[charsArr[idx]] || charsArr[idx]);
                     }
                 } catch (e) {
                     // fallback below
                 }
             }
-            return Array.from(word).map(ch => charPinyinMap[ch] || ch).join('');
-        }
-
-        function segmentChineseText(text) {
-            // Use Intl.Segmenter for automatic word segmentation across any Chinese text
-            if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
-                try {
-                    const segmenter = new Intl.Segmenter('zh-CN', { granularity: 'word' });
-                    const tokens = [];
-                    for (const part of segmenter.segment(text)) {
-                        const seg = part.segment;
-                        if (!seg || /^\s+$/.test(seg)) continue;
-                        tokens.push({
-                            text: seg,
-                            isWordLike: Boolean(part.isWordLike)
-                        });
-                    }
-                    if (tokens.length > 0) return tokens;
-                } catch (e) {
-                    // fallback below
-                }
-            }
-
-            // Fallback when Intl.Segmenter is unavailable
-            const tokens = [];
-            let i = 0;
-            while (i < text.length) {
-                const ch = text[i];
-                if (/\s/.test(ch)) {
-                    i++;
-                    continue;
-                }
-                if (/[\u4e00-\u9fa5]/.test(ch)) {
-                    tokens.push({ text: ch, isWordLike: true });
-                } else {
-                    tokens.push({ text: ch, isWordLike: false });
-                }
-                i++;
-            }
-            return tokens;
+            return charsArr.map(ch => charFallbackMap[ch] || ch);
         }
 
         function getChunkPinyinLines(text) {
             const cleanText = text.replace(/[\u200e\u200f]/g, '').trim();
             if (!cleanText) return '';
 
-            const tokens = segmentChineseText(cleanText);
+            const charsArr = Array.from(cleanText);
+            const syllables = getFullSentenceSyllables(cleanText);
             const lines = [];
-            let isFirstWord = true;
+            let i = 0;
+            let isFirstLine = true;
 
-            for (const token of tokens) {
-                const seg = token.text;
-                const isPunct = !token.isWordLike && !/[\u4e00-\u9fa5a-zA-Z0-9]/.test(seg);
+            while (i < charsArr.length) {
+                const ch = charsArr[i];
 
-                if (isPunct) {
-                    if (lines.length > 0) {
-                        lines[lines.length - 1] += seg;
-                    } else {
-                        lines.push(seg);
-                    }
+                if (/\s/.test(ch)) {
+                    i++;
                     continue;
                 }
 
-                let py = getWordPinyin(seg);
-                if (isFirstWord) {
-                    py = capitalizeFirst(py);
-                    isFirstWord = false;
+                // Attach trailing punctuation to the previous Pinyin line
+                if (/[\p{P}\p{S}]/u.test(ch) && !/[\u4e00-\u9fa5]/.test(ch)) {
+                    if (lines.length > 0) {
+                        lines[lines.length - 1] += ch;
+                    } else {
+                        lines.push(ch);
+                    }
+                    i++;
+                    continue;
                 }
-                lines.push(py);
+
+                // Check if a known multi-character word starts at index i
+                let matchedWord = null;
+                for (const w of sortedMultiWords) {
+                    const wChars = Array.from(w);
+                    let matches = true;
+                    for (let k = 0; k < wChars.length; k++) {
+                        if (charsArr[i + k] !== wChars[k]) {
+                            matches = false;
+                            break;
+                        }
+                    }
+                    if (matches) {
+                        matchedWord = w;
+                        break;
+                    }
+                }
+
+                let linePy = '';
+                if (matchedWord) {
+                    const wLen = Array.from(matchedWord).length;
+                    linePy = wordOverrideMap[matchedWord] || syllables.slice(i, i + wLen).join('');
+                    i += wLen;
+                } else {
+                    linePy = syllables[i];
+                    i++;
+                }
+
+                if (isFirstLine && linePy && /^[a-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/i.test(linePy)) {
+                    linePy = capitalizeFirst(linePy);
+                }
+                isFirstLine = false;
+                lines.push(linePy);
             }
 
             return lines.join('\n');
